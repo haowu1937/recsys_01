@@ -1,14 +1,14 @@
-# Semantic ID 能迁移什么，更新时又会丢掉什么？
+# Semantic ID 方法图谱 · 2026-12-04
 
-SIGIR / RecSys 选题调研 · 2026-12-02 · [候选选题与证伪实验](IDEAS.md) · [决策日志](LOG.md)
+SIGIR / RecSys 选题调研 · [入围方法与实验设计](IDEAS.md) · [决策日志](LOG.md)
 
-**最值得先检验的是 CF 注入的收益究竟来自什么。** 给 tokenizer 真实的物品转移图，再给它一张保留每个物品出现频次、但打乱转移对象的图。两组推荐器仍学习完全相同的真实历史。如果打乱以后仍保留相当一部分提升，原先归于“相似用户喜欢相似物品”的收益，就有一部分可由热门物品如何占用码字来解释。这个对照也适合得到相反的、可解释的结果。[GrIS] [LETTER] [SIDInspector]
+本轮从上一轮主图谱的 23 篇和补充查新的 8 篇继续。新增 7 篇主记录，现有 30 篇主记录（均为文档计数）。**最值得试的 CF 注入位置是树中子分支的 token 编号。** [AST] 已在每个父节点内编号，[REGER] 已按用户历史估计对子分支的偏好。两者相交后留下一个具体决策：已有树上，哪些父节点的子分支应该共用一个可学习的输出行？两条独立备选是在更新时按查询分配旧前缀概率，以及跨域时按目标域证据借用转移。
 
 ## 问题、例子和度量
 
 生成式召回把“用户下一步会选哪个物品”写成一个短序列预测问题。Tokenizer 给每个物品分配若干离散 token，推荐器从用户历史逐位预测目标 SID，同一前缀可以通往多个物品。内容相近、经常前后出现、跨域可替换，是三种不同的关系。它们都可能影响前缀分组，来源和用途却不同。[TIGER] [GrIS] [GenCDSR]
 
-举例（虚构）：跑鞋与运动袜经常被同一用户先后购买，内容编码却可能把运动袜和普通袜子放在一起。若把跑鞋所在图的邻居随机对换，但让跑鞋和袜子的累计出现次数完全相同，就能检验真实搭配关系对 SID 有多重要。若运动内容域和购物域都用一个“跑步”前缀，还可以只给购物域交换前缀名字；购物域内哪些物品属同一组保持不变，跨域的名字对应关系却改变了。
+举例（虚构）：咖啡机滤芯和吸尘器滤网分别处在两个父节点下，用户都可能在看过维修教程后需要它们。若这两条局部分支共用一个输出 token，模型在高频分支学到的偏好可能帮助低频分支。判断是否有进展，要看同一内容树、同一批用户、同一解码预算下，真实物品能否排得更靠前。
 
 主指标用固定候选目录的 **item-level Recall@10 和 nDCG@10**（K 为实验设计）。前者问真实物品是否进入前列，后者也看排位。每个历史只有一个目标时，item-level Hit@K 与 Recall@K 相同。把目标无法编码或无法服务的查询保留在全量分母，另报可服务子集和覆盖率。跨域分别看目标域单训、等步数混训和宏平均；时间更新分别看既有物品和首次出现物品。前缀存活率、旧 SID 变更率和碰撞率帮助解释结果。若同条 SID 对应多件物品，命中 token 序列不能直接算命中目标物品。[Faithful] [SIDScope] [Cold-start]
 
@@ -59,31 +59,41 @@ SIGIR / RecSys 选题调研 · 2026-12-02 · [候选选题与证伪实验](IDEAS
 | [What Makes a Good Semantic ID for Generative Recommendation? A Reproducibility Study][Good SID]† · 2026 预印本 | 在统一骨干上比较 SID 的构造、码本组织与长度。 | RQ-VAE 和 OPQ 的相对表现随数据集改变，某一设计的收益不能简单外推。(abstract) | 未核实公开实现 |
 | [Codebook-Based Semantic IDs in Generative Recommendation: Enabling Interface, Emerging Bottleneck][SID bottleneck]† · 2026 预印本 | 从目标错配、物品身份共享、时间漂移和服务约束复盘现有工作。 | 作者综合既有证据，指出 SID 的效用会随模型容量、目录规模和交互密度改变。属于研究议程文章，无独立方法胜负。(abstract) | [作者配套资料，链接未打开](https://github.com/dalibra/sid-generative-recsys) |
 
-## 直接影响实验选择的五个可用参照
+### 本轮新增的主记录
 
-这些方法分别回答不同问题。离线截止点、目录、切分及解码协议不同，跨论文报分不能拼成一个排行榜。
+| 论文与年份 | 具体操作 | 主要结果与边界 | 代码状态 |
+|---|---|---|---|
+| [Not All Branches Are Equal: Adaptive Semantic ID Construction for Generative Recommendation][AST] · 2026 预印本 | 用文本嵌入自顶向下建树，按 silhouette 选分支数；变体要求子节点获得最低交互质量。每层有独立词表，节点内用子分支序号。 | 在作者的 Amazon 类目实验中较强基线有改善；研究的是分组与树结构，§4.1–4.2 给出子节点编号规则。(paper) | 未核实作者实现 |
+| [REGER: Modeling inter-item Relations with Semantic IDs for Generative Recommendation][REGER] · 2026 预印本 | 语义近邻预训练、历史物品边界注意力，以及将教师物品偏好按当前合法子分支蒸馏。 | Beauty、Sports、Toys 上强教师改善排名；附录显示较弱教师可改善较深截断的召回，同时损害较浅截断的指标。(paper，§4.3 与附录) | 未核实作者实现，正文列出的若干仓库属于基础方法 |
+| [Differentiable Semantic ID for Generative Recommendation][DIGER] · SIGIR 2026 | 通过可微量化用推荐监督更新 SID，加入 Gumbel 噪声并随不确定度衰减，以减少早期塌缩。 | 作者报告优于固定索引和若干联合学习对照；可作为允许改变分组的强方法。(abstract) | [作者仓库与配置](https://github.com/junchen-fu/DIGER)，Beauty、Instruments、Yelp |
+| [Semantic IDs Are Interfaces: Stability-Constrained Evolution for Continual Generative Recommendation][SCOPE] · 2026-12-01 预印本 | 在已有候选码上，按排序收益、历史频次与头部约束选择本次部署的改码。 | Tools 组件分析中 SCOPE-rank 的 nDCG@10 为 0.0212，DACT 为 0.0201；support-weighted churn 分别为 0.050 与 0.286，属于同表同协议的数值。(paper，表 6) | [正文提供的匿名仓库](https://anonymous.4open.science/r/SCOPE-anon)，未运行 |
+| [Hierarchical Conditional Transition Memory for Generative Recommendation][HCTM] · 2026-12-02 预印本 | 编码端查物品内部 token 对；解码端以最近完整历史物品的前缀取后继记忆，再用条件门控融合。 | 作者报告在 Beauty、Sports、Toys 上改善排名及收敛，实验沿用相应 SID 设置；不等于已验证跨域投影。(paper，§7、附录 D) | 论文标明 [GRID 基础管线](https://github.com/snap-research/GRID)，专用实现未核实 |
+| [MuSID-KD: Multigranularity Knowledge Distillation for Generative Recommendation with Semantic IDs][MuSID-KD] · 2026 预印本 | 按 SID 前缀聚合候选物品概率，再用成对排名影响分配各位置的蒸馏监督。 | 作者报告轻量学生的推荐、前缀边际及成对排序对齐改善，在线学生结构沿用原设计。(paper) | [作者匿名仓库](https://anonymous.4open.science/r/m7k2-review-83f9/)，未运行 |
+| [BASG: A Behavior-Augmented Semantic Generalization Framework for Zero-Shot Cross-Domain Sequential Recommendation][BASG] · 2026 | 从文本预测源域学得的物品行为属性，行为专家和语义模型各自打分，在源域确定静态融合系数。 | Amazon 跨类目和 Steam 跨平台评估检验零样本迁移，论文报告行为分量可补充语义分量；本文候选允许目标域校准，结果须按各自协议解释。(paper，§3、实验与结论) | [作者仓库](https://github.com/Zihao-Pan-666/BASG) |
 
-| 方法 | 作者报告的基准 | 它约束什么结论 |
+## 本轮优先复用的五项有代码的方法
+
+按各自覆盖的机制选取。跨文献的任务、目录和截断点不同。
+
+| 方法与代码 | 作者基准 | 与新方案的比较 |
 |---|---|---|
-| [GrIS]，图协同注入 | Amazon Books、Beauty、Sports、Toys，另有 Yelp 和 MIND（search summary，主表；代码提供相应数据入口）。 | 在相同图分支上换真实边与受控随机边。除了最强图版本，也保留空图和热门度输入。 |
-| [GenCDR]，域适配 | Amazon Sports–Clothing、Phones–Electronics；Douban Books–Movies（paper）。 | 给出域适配、共享参数及域内前缀树的强参照。若只移植 tokenizer，标记为组件对照。 |
-| [GenCDSR]，共享/专用层次码 | Clothing–Sports、Electronics–Phone、Book–Movie（作者代码 README）。 | 已同时改变编码与解码。可先借 T5 线固定 decoder，再单独复核原生串并行解码。 |
-| [DACT]，漂移感知更新 | Amazon Beauty、Tools、Toys（paper）。 | 与保留旧码、全量刷新比较时，匹配下游微调计算；另检验低频物品的漂移置信度。 |
-| [Staleness]，greedy/Hungarian 对齐 | Amazon Beauty、VK-LSVD、Yambda（paper）。 | 保留作者的高截断结果与旧物品口径；另在相同查询、相同 K 下做精确打分。 |
+| [DIGER] · [代码](https://github.com/junchen-fu/DIGER) | Beauty、Instruments、Yelp（仓库配置） | 比较让推荐损失改变分组，与固定树后仅对齐标签；严格归因仍靠同一树内对照。 |
+| [GrIS] · [代码](https://github.com/hirc-airecs/graph-informed-sids) | Amazon Books、Beauty、Sports、Toys；另有 Yelp、MIND（上轮 search summary 与仓库） | 代表通过图结构改分组的 CF 注入；可在其中一个固定导出的树上附加新编号。 |
+| [Staleness] · [代码](https://github.com/iskbaga/semantic-id-alignment) | Beauty、VK-LSVD、Yambda（paper） | 新旧码一一对应和标准 warm start 的直接参照。 |
+| [DACT] · [代码](https://github.com/HomesAmaranta/DACT) | Beauty、Tools、Toys（paper） | 提供漂移感知候选映射，可固定该映射再比较首位输出头；[SCOPE] 是额外的部署策略对照。 |
+| [GenCDR] · [代码](https://github.com/hupeiyu21/GenCDR) | Amazon Sports–Clothing、Phones–Electronics；Douban Books–Movies（paper） | 域适配和合法目标域解码的代表。跨域候选还需强于使用同样目标数据的本域转移基线。 |
 
-**较新证据如何改变早期结论。** [TIGER] 的冷物品收益在其对照中成立，而 [Cold-start] 在统一冷启动协议下发现文本标识可更强。[LETTER] 的 CF 增益在 [GrIS] 的若干 Amazon 类目被图分组进一步超过；[Good SID] 和 [Faithful] 限定了这种排名的可迁移范围。[GenCDR] 之后，[GenCDSR] 改变了解码方式，查新发现的 [HD-Rec] 还直接比较了 GenCDR，均不能把整体差值独立归于 token 对齐。[DACT] 与 [Staleness] 的训练协议和截断点不同，检索到的结果不足以断定谁在严格匹配的预算下普遍更优。[First-step coverage] 的静态发现及动态检索工作 [Topology preservation] 共同缩小了刷新选题的空间。
+## 已有证据、失效例子与尚待实现的决策
 
-## 已有结果与可以检验的缺口
-
-| 已有证据 | 可以检验的缺口 | 对应候选 |
+| 已做到 | 会遇到的具体情况（假设） | 拟加入的决策；尚未验证 |
 |---|---|---|
-| [GrIS] 改变窗口、图结构和划分器；[LETTER] 加入对齐和多样性；[SIDInspector] 可以量化热门度分配。 | 保留每个物品的转移频次、只改“它连到谁”，准确率还剩多少？现有组件消融和事后相关性没有直接给出这个量。 | B |
-| [GenCDR]、[UniTok]、[GenCDSR] 都报告联合训练收益；[VQ-Rec] 已能学习跨域重映射。 | 同一批训练样本、同样大小的词表和相同域内分组下，单独打破跨域前缀对应，目标域损失多少？ | A |
-| [DACT] 学漂移置信度；[Staleness] 测真实时间窗的更新收益；[MF instability] 证实同数据重复拟合也可改变低频物品邻域。 | 某个被标“漂移”的物品是否比同频次、无时间变化的对照更不稳定？前者是否真的从改码中受益？ | E |
-| [First-step coverage] 测静态精确路径；[Item selection] 测人工重分配；[SIDScope] 测交接；[Topology preservation] 测刷新与 beam。 | 固定业务 K 和用户查询时，beam 近似会不会改变两种实际增量策略的胜负？这比再画一条 beam 宽度曲线更严格。 | C |
-| [UniTok] 有共享专家，[DACT] 有时间更新，[UTGRec] 有对新域的适配。 | 只收到一个域的更新数据时，另一域的损失有多少可归因于映射变化、有多少可归因于推荐器参数变化？ | D |
+| [AST] 依内容决定分支并赋局部编号；[REGER] 的教师在固定树上提供条件偏好。 | 两个父节点都有同类购买动机，恰好使用不同的局部编号；低频节点难以学准那行输出。 | 用多个共同历史条件下的偏好变化决定跨父节点的标签匹配。验证相对频次排序的增量。 |
+| [Staleness] 可对齐索引；[DACT] 可改码；[SCOPE] 可选择部署哪批候选码；[MuSID-KD] 可蒸馏分组概率。 | 同一个旧前缀拆成多个新前缀。看到设备评测与看到维修教程的用户应获得不同分配。 | 让输出头按历史把旧概率分给有目录交集的新分支，并单独学习未被旧目录覆盖的部分。 |
+| [HCTM] 可按历史查转移；[BASG] 可传递源域行为属性；[VQ-Rec] 可适配离散索引。 | 不同域的部分行为转移相似，另一些由域内热门度或内容差异主导。 | 在目标词表中投影有向转移，剔除源边际，逐起点决定是否借用。目标域无可靠内容对应是实际限制。 |
 
 ## 查新追加阅读（不计入主图谱）
+
+下表沿用上一轮的候选字母，对应[当时的候选和淘汰记录](https://github.com/haowu1937/recsys_01/blob/ab61f0b344095505e7a8887fea8ec628702165bd/IDEAS.md)。
 
 | 近邻工作 | 对本项目的影响 |
 |---|---|
@@ -95,6 +105,20 @@ SIGIR / RecSys 选题调研 · 2026-12-02 · [候选选题与证伪实验](IDEAS
 | [Effects of the Bipartite Structure of a Network on Performance of Recommenders][Bipartite null]† · 2018 卷期 | 在经典推荐中改变二部图连接结构来研究推荐器。B 的贡献取决于能否解释 tokenizer 到最终召回的传递效应；随机图对照本身是已有工具。(search summary) |
 | [How to Index Item IDs for Recommendation Foundation Models][Indexing]† · 2023 预印本 | 在 P5 上比较随机、序列、协同、语义和混合索引。A 需要在同一映射上只改变跨域对应，避免退化成跨索引方案比较。(abstract) |
 | [From a Static Multi-Level Small Semantic Codebook to a Dynamic Single-Level Large Semantic Codebook for Generative Recommendation][Dynamic single-level]† · 2026 预印本 | 已有按曝光衰减、移动平均中心和改码惩罚更新大码本的工作。E 要检验噪声校准的增益，D 要隔离另一域的损失，单纯曝光加权更新不足以区分已有方案。(abstract) |
+
+### Also checked · 本轮等价机制与相邻命名
+
+| 来源 | 对新颖性的约束、结果与代码 |
+|---|---|
+| [OptST: Optimizing Semantic Tokenization for LLM-Enhanced Recommendation][OptST] · 2026 | 用近恒等低秩变换适配码本，并根据交互选择前缀深度，作者报告 CTR AUC 提升 (paper)。排除只按置信度截短 SID。[作者给出的代码](https://github.com/chchchchc1023/wsdm27-optst) |
+| [Enhancing Cross-Tokenizer Knowledge Distillation with Contextual Dynamical Mapping][CDM] · ACL Findings 2025 | 利用上下文改进语言模型的序列与词表映射，作者报告相对跨 tokenizer 蒸馏基线有改善 (abstract)。上下文相关映射已有先例，本文新增的对象是用共同物品定义支持集的在线预测头。代码未核实。 |
+| [A hinge-loss based codebook transfer for cross-domain recommendation with non-overlapping data][Hinge] · 2022 | 以共聚类构造源域评分码本并通过 hinge loss 迁移，作者报告用于无重叠用户/物品的稀疏推荐 (abstract)。群组关系转移已有先例；方向性与目标域选择是本轮候选需要证明的增量。代码未核实。 |
+| [Modeling Domain and Feedback Transitions for Cross-Domain Sequential Recommendation](https://arxiv.org/abs/2408.08209) · 2024 预印本 | 按反馈类型加权图边并建模域和反馈转移，作者报告推荐改善 (abstract)。本项目从两个域各自的域内序列估计前缀对，不要求跨域用户轨迹或负反馈标签。代码未核实。 |
+| [Joint Optimization of Tree-based Index and Deep Model for Recommender Systems](https://proceedings.neurips.cc/paper/2019/hash/1c6a0198177bfcc9bd93f6aab94aad3c-Abstract.html) · NeurIPS 2019 | 联合改进预测模型与树，作者报告优于比较方法 (abstract)。把监督引入树索引已有先例；本轮候选保留每个节点的成员，仅调整哪一行输出参数被共享。代码未核实。 |
+| [Transfer learning in cross-domain sequential recommendation](https://doi.org/10.1016/j.ins.2024.120550) · 2024 | TJAPL 将域内、跨域用户偏好及行为序列转移纳入建模，作者报告跨域顺序推荐改善 (paper)。它可利用用户不同域的行为；候选三只用域内群组转移和共同内容空间。代码未核实。 |
+| [Pctx: Tokenizing Personalized Context for Generative Recommendation](https://arxiv.org/abs/2510.21276) · 2025 预印本 | 历史条件化可让同一物品产生多个 SID，作者报告 NDCG 改善 (abstract)。首选方法部署的是全局固定的一物一条唯一路径。[作者代码](https://github.com/YoungZ365/Pctx) |
+
+上述文献与主表中的 [SCOPE]、[AST]、[REGER]、[HCTM]、[MuSID-KD]、[DIGER]、[GenCDR] 共同覆盖候选等价操作。检索词、来源可达性及选择记录见 [LOG.md](LOG.md)；“尚未找到同一操作”限于本轮检索范围。
 
 **已有项目边界。** NineRec 公开记录已经比较过混域、域平衡采样、共享词表与分布正则化。QB、TN 与 Bili 的变化方向并不一致。旧增量项目也研究过固定 target 后的历史重编码损伤。新选题将这些实验当作参照；原有 anchored warm start 可作为更新比较项。上述项目记录只用于划定重叠范围。[NineRec 结果](https://github.com/haowu1937/disid_git/blob/main/results/ninerec_results.md) · [迁移结果及表中域标签](https://github.com/haowu1937/disid_git/blob/main/results/amazon_results.md) · [增量项目规格](https://github.com/haowu1937/incre-update-sids/blob/vibe-dev/docs/RESEARCH_SPEC.md)
 
@@ -129,3 +153,13 @@ SIGIR / RecSys 选题调研 · 2026-12-02 · [候选选题与证伪实验](IDEAS
 [Bipartite null]: https://www.sciencedirect.com/science/article/pii/S0378437117311299
 [Indexing]: https://arxiv.org/abs/2305.06569
 [Dynamic single-level]: https://arxiv.org/abs/2608.21012
+[AST]: https://arxiv.org/abs/2611.11549
+[REGER]: https://arxiv.org/abs/2610.37584
+[DIGER]: https://arxiv.org/abs/2601.19711
+[SCOPE]: https://arxiv.org/html/2612.01572v1
+[HCTM]: https://arxiv.org/html/2612.03251v1
+[MuSID-KD]: https://arxiv.org/abs/2610.35218
+[BASG]: https://www.mdpi.com/2504-2289/10/10/344
+[CDM]: https://aclanthology.org/2025.findings-acl.419/
+[OptST]: https://arxiv.org/abs/2611.07523
+[Hinge]: https://doi.org/10.1016/j.is.2022.102002
